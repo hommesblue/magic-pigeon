@@ -1,0 +1,481 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Magic Pigeon</title>
+
+  <!-- Style Guide Fonts: Space Grotesk / EB Garamond / JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@700&family=EB+Garamond:ital@0;1&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS (Play CDN) -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            brand: {
+              bg:     '#F2F2F2',
+              ink:    '#2D2D2D',
+              accent: '#FF4500',
+              muted:  '#999999',
+            }
+          },
+          fontFamily: {
+            head:  ['"Space Grotesk"',  'system-ui', 'sans-serif'],
+            serif: ['"EB Garamond"',    'Georgia',   'serif'],
+            mono:  ['"JetBrains Mono"', 'monospace'],
+          }
+        }
+      }
+    }
+  </script>
+
+  <style>
+    html, body {
+      background-color: #F2F2F2;
+      color: #2D2D2D;
+      overflow-x: hidden;
+    }
+
+    /* ── GPU hints ── */
+    #pigeon-wrap,
+    #text-wrap,
+    #bread { will-change: transform; }
+
+    /* ── Progress bar fill ── */
+    #progress-fill { transition: width 0.12s ease-out; }
+
+    /* ── Animation 1: Jitter / wobble ── */
+    @keyframes pigeonJitter {
+      0%,  100% { transform: translate(0,     0)    rotate(0deg);    }
+      10%        { transform: translate(-5px, -4px)  rotate(-2.5deg); }
+      22%        { transform: translate( 5px,  3px)  rotate( 2.5deg); }
+      35%        { transform: translate(-4px, -3px)  rotate(-1.5deg); }
+      50%        { transform: translate( 4px,  2px)  rotate( 1.5deg); }
+      65%        { transform: translate(-3px, -2px)  rotate(-1deg);   }
+      80%        { transform: translate( 3px,  1px)  rotate( 1deg);   }
+      92%        { transform: translate(-1px,  0)    rotate( 0deg);   }
+    }
+
+    /* ── Animation 2: Full spin ── */
+    @keyframes pigeonSpin {
+      0%   { transform: rotate(  0deg) scale(1);    }
+      30%  { transform: rotate(140deg) scale(0.85); }
+      60%  { transform: rotate(300deg) scale(1.05); }
+      85%  { transform: rotate(345deg) scale(0.97); }
+      100% { transform: rotate(360deg) scale(1);    }
+    }
+
+    #pigeon-img.jitter {
+      animation: pigeonJitter 0.95s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+    }
+    #pigeon-img.spin {
+      animation: pigeonSpin 0.95s cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+
+    /* ── Bread: draggable ── */
+    #bread {
+      cursor: grab;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: none;
+    }
+    #bread.dragging { cursor: grabbing; }
+  </style>
+</head>
+
+<body class="bg-brand-bg text-brand-ink">
+
+  <!-- ════════════════════════════════════════
+       LOADER
+       Fullscreen overlay — orange progress bar.
+       Hidden once all assets are ready.
+  ═════════════════════════════════════════ -->
+  <div id="loader"
+       class="fixed inset-0 z-50 flex flex-col items-center justify-center bg-brand-bg">
+    <p class="font-mono uppercase tracking-[0.2em] text-brand-muted mb-5"
+       style="font-size:0.65rem;">
+      loading the bird…
+    </p>
+    <div class="w-40 overflow-hidden bg-brand-ink/10" style="height:1px;">
+      <div id="progress-fill"
+           class="h-full bg-brand-accent"
+           style="width:0%;"></div>
+    </div>
+  </div>
+
+  <!-- ════════════════════════════════════════
+       SCROLL RUNWAY
+       200vh of scroll space. All visuals are
+       fixed — this div just enables scrolling.
+  ═════════════════════════════════════════ -->
+  <div style="height:200vh; pointer-events:none;" aria-hidden="true"></div>
+
+  <!-- ════════════════════════════════════════
+       TEXT WRAP
+       Phase 1: drifts from viewport center → top.
+       JS overrides top + transform on scroll.
+  ═════════════════════════════════════════ -->
+  <div id="text-wrap"
+       class="fixed w-full text-center pointer-events-none z-10 px-4"
+       style="top:50%; transform:translateY(-50%);">
+
+    <!-- Space Grotesk · Bold · Uppercase · 0.1em -->
+    <h1 id="main-header"
+        class="font-head font-bold uppercase text-brand-ink"
+        style="font-size:clamp(2rem,5vw,3.5rem); letter-spacing:0.1em; line-height:1.1;">
+      The Magic Pigeon
+    </h1>
+
+    <!-- EB Garamond · Italic -->
+    <p id="sub-header"
+       class="font-serif italic text-brand-muted mt-3"
+       style="font-size:clamp(1rem,2vw,1.35rem);">
+      ask the bird. trust the coo.
+    </p>
+  </div>
+
+  <!-- ════════════════════════════════════════
+       PIGEON WRAP
+       Starts 100vh below center, rises in Phase 1.
+       Frame sequence driven by Phase 2 scroll.
+  ═════════════════════════════════════════ -->
+  <div id="pigeon-wrap"
+       class="fixed left-1/2 pointer-events-none z-[1]"
+       style="top:calc(50% - 20px);
+              transform:translate(-50%, calc(-50% + 100vh));
+              width:min(62vw, 768px);">
+    <img id="pigeon-img"
+         src="images/0001.webp"
+         alt="Magic Pigeon"
+         class="w-full h-auto max-h-[80vh]"
+         style="object-fit:contain;" />
+  </div>
+
+  <!-- ════════════════════════════════════════
+       BREAD — draggable, fades in at 100% scroll
+  ═════════════════════════════════════════ -->
+  <img id="bread"
+       src="images/bread.webp"
+       alt="bread"
+       class="fixed z-30"
+       style="width:90px;
+              top:62vh;
+              left:calc(50% + 120px);
+              opacity:0;
+              pointer-events:none;
+              transition:opacity 0.6s ease;" />
+
+  <!-- ════════════════════════════════════════
+       ORACLE UI — fades in at bottom of scroll
+  ═════════════════════════════════════════ -->
+  <div id="oracle-ui"
+       class="fixed bottom-0 left-1/2 z-20 w-full max-w-[440px] px-5 pb-10"
+       style="transform:translateX(-50%);
+              opacity:0;
+              pointer-events:none;"
+       aria-hidden="true">
+
+    <!-- Response · JetBrains Mono "receipt" style -->
+    <div id="response-wrap"
+         class="text-center mb-5"
+         style="opacity:0; transition:opacity 0.45s ease;">
+      <span class="block font-mono uppercase tracking-[0.2em] text-brand-muted mb-2"
+            style="font-size:0.6rem;">
+        the pigeon coos:
+      </span>
+      <span id="response-text"
+            class="font-mono text-brand-ink leading-relaxed"
+            style="font-size:0.95rem;">
+      </span>
+    </div>
+
+    <!-- Form -->
+    <form id="oracle-form" class="flex flex-col gap-3" autocomplete="off">
+      <input id="question"
+             type="text"
+             placeholder="Ask the bird…"
+             maxlength="200"
+             required
+             class="w-full px-4 py-3 font-serif italic text-base
+                    text-brand-ink placeholder-brand-muted
+                    bg-white/70 backdrop-blur-md
+                    border border-brand-ink/10
+                    focus:border-brand-accent focus:outline-none
+                    transition-colors"
+             style="border-radius:4px;" />
+
+      <button id="submit-btn"
+              type="submit"
+              class="w-full py-3 font-mono font-medium uppercase
+                     tracking-[0.12em] text-white text-xs
+                     active:scale-[0.98] transition-all
+                     disabled:opacity-40 disabled:cursor-not-allowed"
+              style="background:#FF4500; border-radius:4px;"
+              onmouseover="if(!this.disabled) this.style.background='#d93c00'"
+              onmouseout="this.style.background='#FF4500'">
+        Consult the Pigeon
+      </button>
+    </form>
+
+  </div>
+
+  <!-- Footer -->
+  <p class="fixed bottom-3 right-4 z-10 pointer-events-none font-mono text-brand-muted"
+     style="font-size:0.58rem; letter-spacing:0.08em;">
+    a purely prophetic bird · not responsible for life choices
+  </p>
+
+
+  <script>
+    /* ═══════════════════════════════════════════
+       RESPONSES  (pigeon_responses.md)
+    ════════════════════════════════════════════ */
+    const RESPONSES = {
+      positive: [
+        "The crumbs look promising.",
+        "Coo! Absolutely.",
+        "Im-peck-able odds.",
+        "My feathers feel lucky.",
+        "High-flying yes!",
+        "It is written in the birdseed.",
+        'A statuesque "Yes."',
+        "Full wings ahead."
+      ],
+      neutral: [
+        "My beak is sealed.",
+        "Ask again after my nap.",
+        "The park is too foggy to tell.",
+        "Coo-ld be either way.",
+        "Lost in the flock. Ask later.",
+        "My internal compass is spinning.",
+        "Distracted by a shiny object.",
+        "Wings are fluttering on this one."
+      ],
+      negative: [
+        "Don't count your hatchlings.",
+        "Fly away and ask later.",
+        "My tail feathers say no.",
+        "That idea is for the birds.",
+        "Pecked out of luck.",
+        'Dropping a "No" on that.',
+        "Scared away by a hawk.",
+        "Grounded. Not happening."
+      ]
+    };
+
+    const pick = arr => arr[Math.floor(Math.random() * arr.length)];
+    const getResponse = () => pick(pick(Object.values(RESPONSES)));
+
+    /* ═══════════════════════════════════════════
+       DOM REFS
+    ════════════════════════════════════════════ */
+    const loader       = document.getElementById('loader');
+    const progressFill = document.getElementById('progress-fill');
+    const textWrap     = document.getElementById('text-wrap');
+    const mainHeader   = document.getElementById('main-header');
+    const subHeader    = document.getElementById('sub-header');
+    const pigeonWrap   = document.getElementById('pigeon-wrap');
+    const pigeonImg    = document.getElementById('pigeon-img');
+    const bread        = document.getElementById('bread');
+    const oracleUI     = document.getElementById('oracle-ui');
+    const responseWrap = document.getElementById('response-wrap');
+    const responseText = document.getElementById('response-text');
+    const form         = document.getElementById('oracle-form');
+    const submitBtn    = document.getElementById('submit-btn');
+
+    /* ═══════════════════════════════════════════
+       PRELOADER
+       48 pigeon frames + bread.png = 49 assets.
+       Orange progress bar tracks completion.
+    ════════════════════════════════════════════ */
+    const TOTAL_FRAMES = 48;
+    const TOTAL_ASSETS = TOTAL_FRAMES + 1; // +1 for bread
+    const frames       = [];
+    let   loadedCount  = 0;
+
+    function onAssetLoaded() {
+      loadedCount++;
+      progressFill.style.width = `${(loadedCount / TOTAL_ASSETS) * 100}%`;
+      if (loadedCount === TOTAL_ASSETS) {
+        // Brief pause so bar visually completes, then fade out loader
+        setTimeout(() => {
+          loader.style.transition = 'opacity 0.5s ease';
+          loader.style.opacity    = '0';
+          setTimeout(() => { loader.style.display = 'none'; }, 500);
+        }, 250);
+      }
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+      // Preload pigeon frames
+      for (let i = 1; i <= TOTAL_FRAMES; i++) {
+        const img = new Image();
+        img.src   = `images/${String(i).padStart(4, '0')}.webp`;
+        img.onload = img.onerror = onAssetLoaded;
+        frames.push(img);
+      }
+
+      // Preload bread
+      const breadPreload = new Image();
+      breadPreload.src   = 'images/bread.webp';
+      breadPreload.onload = breadPreload.onerror = onAssetLoaded;
+    });
+
+    /* ═══════════════════════════════════════════
+       HELPERS
+    ════════════════════════════════════════════ */
+    const lerp  = (a, b, t) => a + (b - a) * t;
+    const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
+    // Smooth ease-in-out
+    const ease  = t => t < 0.5 ? 2*t*t : -1 + (4 - 2*t) * t;
+
+    /* ═══════════════════════════════════════════
+       SCROLL HANDLER
+    ════════════════════════════════════════════ */
+    let currentFrame = 0;
+    let consultBusy  = false;
+    const isMobile   = () => window.innerWidth < 640;
+
+    function onScroll() {
+      if (consultBusy) return;
+
+      // progress: 0 at top, 1 at bottom of scroll runway
+      const progress = clamp(window.scrollY / window.innerHeight, 0, 1);
+
+      // ── Phase 1 eased progress (scroll 0% → 40%) ──
+      const p1 = ease(clamp(progress / 0.40, 0, 1));
+
+      // ── Phase 2 linear progress (scroll 40% → 100%) ──
+      const p2 = clamp((progress - 0.40) / 0.60, 0, 1);
+
+      /* 1. TEXT WRAP — drift center → top */
+      const topVH  = lerp(50, 4, p1);
+      const transY = lerp(-50, 0, p1);
+      textWrap.style.top       = `${topVH}vh`;
+      textWrap.style.transform = `translateY(${transY}%)`;
+
+      /* 2. HEADER — shrink font */
+      const fsStart = isMobile() ? 2.2 : 3.5;
+      const fsEnd   = isMobile() ? 0.95 : 1.05;
+      mainHeader.style.fontSize = `${lerp(fsStart, fsEnd, p1)}rem`;
+
+      /* 3. SUBHEADER — fade out + lift */
+      subHeader.style.opacity   = `${lerp(1, 0, p1)}`;
+      subHeader.style.transform = `translateY(${lerp(0, -20, p1)}px)`;
+
+      /* 4. PIGEON — rise from 100vh into center */
+      const pigeonVH = lerp(100, 0, p1);
+      pigeonWrap.style.transform =
+        `translate(-50%, calc(-50% + ${pigeonVH}vh - 20px))`;
+
+      /* 5. FRAME CYCLING — Phase 2 maps p2 to frames 0–47 */
+      const frameIdx = clamp(Math.floor(p2 * TOTAL_FRAMES), 0, TOTAL_FRAMES - 1);
+      if (frameIdx !== currentFrame) {
+        currentFrame = frameIdx;
+        const f = frames[frameIdx];
+        if (f && f.complete && f.naturalWidth) pigeonImg.src = f.src;
+      }
+
+      /* 6. BREAD + ORACLE — unlock at scroll tail (80% → 100%) */
+      const unlockOp = clamp((progress - 0.80) / 0.15, 0, 1);
+
+      // Bread
+      bread.style.opacity       = unlockOp;
+      bread.style.pointerEvents = unlockOp >= 0.5 ? 'auto' : 'none';
+
+      // Oracle UI
+      oracleUI.style.opacity       = unlockOp;
+      oracleUI.style.pointerEvents = unlockOp >= 0.5 ? 'auto' : 'none';
+      oracleUI.setAttribute('aria-hidden', String(unlockOp < 0.5));
+    }
+
+    window.addEventListener('scroll', onScroll, { passive: true });
+    onScroll(); // sync on first render
+
+    /* ═══════════════════════════════════════════
+       BREAD — DRAG & DROP
+       Mouse + touch. Stays wherever dropped.
+    ════════════════════════════════════════════ */
+    let isDragging = false;
+    let dragOffX   = 0;
+    let dragOffY   = 0;
+
+    function dragStart(cx, cy) {
+      const r  = bread.getBoundingClientRect();
+      dragOffX = cx - r.left;
+      dragOffY = cy - r.top;
+      isDragging = true;
+      bread.classList.add('dragging');
+      // Switch to absolute left/top so position persists independent of initial CSS
+      bread.style.left       = r.left + 'px';
+      bread.style.top        = r.top  + 'px';
+      bread.style.transition = 'none';
+    }
+
+    function dragMove(cx, cy) {
+      if (!isDragging) return;
+      bread.style.left = (cx - dragOffX) + 'px';
+      bread.style.top  = (cy - dragOffY) + 'px';
+    }
+
+    function dragEnd() {
+      isDragging = false;
+      bread.classList.remove('dragging');
+    }
+
+    // Mouse
+    bread.addEventListener('mousedown',  e => { e.preventDefault(); dragStart(e.clientX, e.clientY); });
+    window.addEventListener('mousemove', e => dragMove(e.clientX, e.clientY));
+    window.addEventListener('mouseup',   dragEnd);
+
+    // Touch
+    bread.addEventListener('touchstart',
+      e => { e.preventDefault(); dragStart(e.touches[0].clientX, e.touches[0].clientY); },
+      { passive: false }
+    );
+    window.addEventListener('touchmove',
+      e => { if (isDragging) { e.preventDefault(); dragMove(e.touches[0].clientX, e.touches[0].clientY); } },
+      { passive: false }
+    );
+    window.addEventListener('touchend', dragEnd);
+
+    /* ═══════════════════════════════════════════
+       ORACLE — SUBMIT
+       Alternates: jitter on even, spin on odd.
+    ════════════════════════════════════════════ */
+    let consultCount = 0;
+
+    form.addEventListener('submit', e => {
+      e.preventDefault();
+      const q = document.getElementById('question').value.trim();
+      if (!q || consultBusy) return;
+
+      consultBusy        = true;
+      submitBtn.disabled = true;
+      responseWrap.style.opacity = '0';
+
+      // Alternate animation each submission
+      const anim = consultCount % 2 === 0 ? 'jitter' : 'spin';
+      consultCount++;
+
+      pigeonImg.classList.remove('jitter', 'spin');
+      void pigeonImg.offsetWidth; // reflow → restart animation cleanly
+      pigeonImg.classList.add(anim);
+
+      setTimeout(() => {
+        responseText.textContent   = getResponse();
+        responseWrap.style.opacity = '1';
+        pigeonImg.classList.remove('jitter', 'spin');
+        consultBusy        = false;
+        submitBtn.disabled = false;
+      }, 980);
+    });
+  </script>
+
+</body>
+</html>
